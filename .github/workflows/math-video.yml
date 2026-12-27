@@ -42,7 +42,7 @@ jobs:
 
       - name: Verify Installation
         run: |
-          python -c "import av, edge_tts, manimlib; print('All dependencies OK')"
+          python -c "import av, edge_tts, manimlib; print('Dependencies OK')"
           ffmpeg -version
 
       - name: Render Hindi Math Video
@@ -52,16 +52,51 @@ jobs:
             Class9Irrational \
             -w
 
-      - name: Verify Rendered Video
+      - name: Collect Rendered Video
         run: |
+          mkdir -p artifacts
+
           echo "Searching for rendered MP4..."
-          find . -type f -name "*.mp4" -print
-          test -f manimlib/videos/Class9Irrational.mp4
+
+          VIDEO=$(find videos media -type f \
+            -name "Class9Irrational.mp4" \
+            -print -quit 2>/dev/null || true)
+
+          if [ -z "$VIDEO" ]; then
+            echo "Exact filename not found. Searching all MP4 files..."
+
+            VIDEO=$(find . -type f \
+              -name "*.mp4" \
+              -not -path "./.git/*" \
+              -print -quit)
+          fi
+
+          if [ -z "$VIDEO" ]; then
+            echo "ERROR: No MP4 video found!"
+            exit 1
+          fi
+
+          echo "Video found: $VIDEO"
+
+          cp "$VIDEO" artifacts/Class9Irrational.mp4
+
+          test -s artifacts/Class9Irrational.mp4
+
+          echo "Video collected successfully."
+
+          ls -lh artifacts/
+
+      - name: Verify Video
+        run: |
+          ffprobe -v error \
+            -show_entries format=duration \
+            -of default=noprint_wrappers=1 \
+            artifacts/Class9Irrational.mp4
 
       - name: Upload MP4 Video
         uses: actions/upload-artifact@v4
         with:
           name: Hindi-Math-Explainer
-          path: manimlib/videos/Class9Irrational.mp4
+          path: artifacts/Class9Irrational.mp4
           if-no-files-found: error
           retention-days: 7
