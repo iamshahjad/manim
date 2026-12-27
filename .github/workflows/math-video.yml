@@ -30,68 +30,86 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
 
-      - name: Install Dependencies
+      - name: Install Python Dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install av edge-tts
+          python -m pip install --upgrade pip setuptools wheel
+          python -m pip install -e .
+          python -m pip install av edge-tts
 
-      - name: Install ManimGL
+      - name: Verify Manim and TTS
         run: |
-          pip install -e .
-
-      - name: Verify Installation
-        run: |
-          python -c "import av, edge_tts, manimlib; print('Dependencies OK')"
+          python -m py_compile class9_test.py
+          python -c "import av, edge_tts, manimlib; print('ManimGL, PyAV and Edge TTS imports OK')"
           ffmpeg -version
+          python - <<'PY'
+          import asyncio
+          import edge_tts
+          from pathlib import Path
+
+          async def main():
+              output = Path("/tmp/swara_voice_test.mp3")
+              communicate = edge_tts.Communicate(
+                  "Namaste students, aaj hum mathematics ko easy aur interesting banayenge.",
+                  "hi-IN-SwaraNeural",
+                  rate="-5%",
+                  pitch="+1Hz",
+                  volume="+0%"
+              )
+              await communicate.save(str(output))
+              if not output.exists() or output.stat().st_size < 1000:
+                  raise RuntimeError("Female Hinglish voice test did not produce a valid MP3")
+              print(f"Indian female voice test passed: {output.stat().st_size} bytes")
+
+          asyncio.run(main())
+          PY
+          ffprobe -v error -show_entries format=duration -of csv=p=0 /tmp/swara_voice_test.mp3
 
       - name: Render Hindi Math Video
+        env:
+          PYTHONUNBUFFERED: "1"
         run: |
-          xvfb-run -a manimgl \
-            class9_test.py \
-            Class9Irrational \
-            -w
+          xvfb-run -a manimgl class9_test.py Class9Irrational -w
 
-      - name: Collect Rendered Video
+      - name: Collect and Verify Rendered Video
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir -p artifacts
 
-          echo "Searching for rendered MP4..."
+          echo "Searching the entire workspace for the rendered MP4..."
+          VIDEO="$(find . -type f -iname '*.mp4' \
+            -not -path './.git/*' \
+            -not -path './artifacts/*' \
+            -printf '%T@ %p\\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
 
-          VIDEO=$(find videos media -type f \
-            -name "Class9Irrational.mp4" \
-            -print -quit 2>/dev/null || true)
-
-          if [ -z "$VIDEO" ]; then
-            echo "Exact filename not found. Searching all MP4 files..."
-
-            VIDEO=$(find . -type f \
-              -name "*.mp4" \
-              -not -path "./.git/*" \
-              -print -quit)
-          fi
-
-          if [ -z "$VIDEO" ]; then
-            echo "ERROR: No MP4 video found!"
+          if [[ -z "$VIDEO" || ! -f "$VIDEO" ]]; then
+            echo "::error::Manim finished but no MP4 was found."
+            echo "Workspace video files:"
+            find . -type f -iname '*.mp4' -print || true
             exit 1
           fi
 
-          echo "Video found: $VIDEO"
-
+          echo "Rendered video found: $VIDEO"
           cp "$VIDEO" artifacts/Class9Irrational.mp4
-
           test -s artifacts/Class9Irrational.mp4
 
-          echo "Video collected successfully."
+          DURATION="$(ffprobe -v error -show_entries format=duration -of csv=p=0 artifacts/Class9Irrational.mp4)"
+          echo "Video duration: ${DURATION}s"
+          awk -v d="$DURATION" 'BEGIN { if (d <= 1) exit 1 }' || {
+            echo "::error::Rendered video is empty or too short."
+            exit 1
+          }
 
-          ls -lh artifacts/
+          AUDIO_STREAM="$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 artifacts/Class9Irrational.mp4)"
+          if [[ -z "$AUDIO_STREAM" ]]; then
+            echo "::error::No audio stream found. Hinglish voiceover is missing."
+            exit 1
+          fi
 
-      - name: Verify Video
-        run: |
-          ffprobe -v error \
-            -show_entries format=duration \
-            -of default=noprint_wrappers=1 \
-            artifacts/Class9Irrational.mp4
+          echo "Audio stream verified: $AUDIO_STREAM"
+          ls -lh artifacts/Class9Irrational.mp4
 
       - name: Upload MP4 Video
         uses: actions/upload-artifact@v4
