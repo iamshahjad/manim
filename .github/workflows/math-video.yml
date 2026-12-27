@@ -31,15 +31,18 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install ManimGL
+      - name: Install PyAV and Edge TTS
         run: |
           python -m pip install --upgrade pip
-          pip install -e .
-          pip install gTTS
+          pip install av edge-tts
 
-      - name: Check Installation
+      - name: Install ManimGL
         run: |
-          manimgl --help
+          pip install -e .
+
+      - name: Verify Installation
+        run: |
+          python -c "import av, edge_tts, manimlib; print('All dependencies OK')"
           ffmpeg -version
 
       - name: Render Hindi Math Video
