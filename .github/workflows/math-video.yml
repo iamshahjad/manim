@@ -82,7 +82,7 @@ jobs:
           VIDEO="$(find . -type f -iname '*.mp4' \
             -not -path './.git/*' \
             -not -path './artifacts/*' \
-            -printf '%T@ %p\\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
+            -print -quit)"
 
           if [[ -z "$VIDEO" || ! -f "$VIDEO" ]]; then
             echo "::error::Manim finished but no MP4 was found."
